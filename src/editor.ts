@@ -26,6 +26,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
     name: '',
     positions: undefined,
     severity: undefined,
+    sort: '',
     stack: '',
     target: undefined,
     title: '',
@@ -108,28 +109,28 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
     const barOptions = {
       icon: 'format-list-numbered',
       name: 'Bar',
-      secondary: 'Bar settings.',
+      secondary: 'Direction, name, icon, color and size.',
       show: false,
     };
 
     const valueOptions = {
       icon: 'numeric',
       name: 'Value',
-      secondary: 'Value settings.',
+      secondary: 'Range, decimals, unit and how the value is shown.',
       show: false,
     };
 
     const cardOptions = {
       icon: 'card-bulleted',
       name: 'Card',
-      secondary: 'Card settings.',
+      secondary: 'Title, layout, sorting and update rate.',
       show: false,
     };
 
     const positionsOptions = {
       icon: 'arrow-expand-horizontal',
       name: 'Positions',
-      secondary: 'Set positions of card elements.',
+      secondary: 'Where the icon, name, value and indicator appear.',
       show: false,
     };
 
@@ -150,7 +151,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
     const animationOptions = {
       icon: 'animation',
       name: 'Animation',
-      secondary: 'Define animation settings.',
+      secondary: 'Animate the bar when the value changes.',
       show: false,
     };
 
@@ -360,6 +361,11 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
       </div>`;
   }
 
+  // One-line explanation shown under a field.
+  private _help(text: string): TemplateResult {
+    return html`<span class="field-help">${text}</span>`;
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private _globalValue(path: string): any {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -408,6 +414,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                       <option value="right">right</option>
                       <option value="up">up</option>
                     </select>
+                    ${this._help('Fill direction: right = horizontal bar, up = vertical bar. More directions (left, down, -reverse) are available in YAML.')}
                   </label>
                   ${config.direction
             ? html`
@@ -422,7 +429,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                       `
             : ''}
                   ${index !== null && !config.direction && this._globalValue('direction')
-            ? html`<span class="global-hint">(globaal: ${this._globalValue('direction')})</span>`
+            ? html`<span class="global-hint">(inherited: ${this._globalValue('direction')})</span>`
             : ''}
                 </div>
                 ${index !== null
@@ -436,6 +443,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                           .configObject=${config}
                           @input=${this._valueChanged}
                         />
+                        ${this._help("Custom name. Empty = the entity's friendly name.")}
                       </label>
                     `
             : ''}
@@ -450,6 +458,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                       .configObject=${config}
                       @input=${this._valueChanged}
                     />
+                    ${this._help("For example mdi:flash. Empty = the entity's icon.")}
                   </label>
                   <label class="field-label"
                     >Color
@@ -461,6 +470,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                       .configObject=${config}
                       @input=${this._valueChanged}
                     />
+                    ${this._help('Any CSS color, e.g. #3498db or red. Severity rules override it.')}
                   </label>
                 </div>
                 <div class="value-row">
@@ -474,6 +484,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                       .configObject=${config}
                       @input=${this._valueChanged}
                     />
+                    ${this._help('Bar height including unit, e.g. 40px (default).')}
                   </label>
                   <label class="field-label"
                     >Width
@@ -485,6 +496,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                       .configObject=${config}
                       @input=${this._valueChanged}
                     />
+                    ${this._help('Bar width, e.g. 80% or 200px (default 100%).')}
                   </label>
                 </div>
               </div>
@@ -538,6 +550,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                         <option value="on">on</option>
                         <option value="off">off</option>
                       </select>
+                      ${this._help('on = a moving stripe shows the direction of the last change, like a charging battery.')}
                     </label>
                     ${config.animation.state
             ? html`
@@ -553,7 +566,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                         `
             : ''}
                     ${index !== null && !config.animation.state && this._globalValue('animation.state')
-            ? html`<span class="global-hint">(globaal: ${this._globalValue('animation.state')})</span>`
+            ? html`<span class="global-hint">(inherited: ${this._globalValue('animation.state')})</span>`
             : ''}
                   </div>
                   <label class="field-label"
@@ -568,6 +581,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                       .configObject=${config.animation}
                       .index=${index}
                     />
+                    ${this._help('Duration of one animation cycle in seconds (default 5). Higher is slower.')}
                   </label>
                 </div>
               `
@@ -605,8 +619,12 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
         ${options.show
         ? html`
               <div class="card-background" style="overflow: auto; max-height: 420px;">
+                <div class="section-help">
+                  Each rule colors the bar when the value is between From and To (both included). If rules overlap,
+                  the last one wins. The optional icon replaces the bar's icon.
+                </div>
                 ${index !== null && this._config.severity?.length
-            ? html`<div class="secondary">Globale severity-regels worden ook toegepast (samengevoegd, niet overschreven).</div>`
+            ? html`<div class="secondary">Global severity rules also apply (merged, not replaced).</div>`
             : ''}
                 ${arrayLength > 0
             ? html`
@@ -677,7 +695,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                   <input
                     type="color"
                     class="color-swatch"
-                    title="Kies een kleur"
+                    title="Pick a color"
                     .value="${/^#[0-9a-fA-F]{6}$/.test(severity.color) ? severity.color : '#ffffff'}"
                     .severityAttribute=${'color'}
                     .index=${index}
@@ -785,6 +803,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                     .configAttribute=${'title'}
                     @input=${this._valueChanged}
                   />
+                  ${this._help('Title shown at the top of the card. Leave empty for no header.')}
                 </label>
                 <label class="field-label"
                   >Columns
@@ -796,9 +815,11 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                     .configAttribute=${'columns'}
                     @input=${this._valueChanged}
                   />
+                  ${this._help('Number of bars side by side per row (default 1).')}
                 </label>
                 <div>
-                  <ha-switch
+                  <div class="switch-field">
+                    <ha-switch
                     .checked=${!!config.entity_row}
                     .configAttribute=${'entity_row'}
                     .configObject=${config}
@@ -806,7 +827,49 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                     @change=${this._valueChanged}
                     >Entity Row</ha-switch
                   >
+                    ${this._help('Removes the card background, for use inside an Entities card.')}
+                  </div>
                 </div>
+                <label class="field-label"
+                  >Sort
+                  <select
+                    .value=${config.sort ? config.sort : ''}
+                    @change=${this._valueChanged}
+                    .configObject=${config}
+                    .configAttribute=${'sort'}
+                  >
+                    <option value="">-</option>
+                    <option value="asc">asc</option>
+                    <option value="desc">desc</option>
+                  </select>
+                  ${this._help('Order bars by how full they are: asc = emptiest first, desc = fullest first. Empty keeps the entity order.')}
+                </label>
+                <label class="field-label"
+                  >Sort Limit
+                  <input
+                    type="number"
+                    class="field-number"
+                    min="0"
+                    .value=${config.sort_limit ? config.sort_limit : ''}
+                    @input=${this._valueChanged}
+                    .configObject=${config}
+                    .configAttribute=${'sort_limit'}
+                  />
+                  ${this._help('Only show the first N bars after sorting. Requires Sort.')}
+                </label>
+                <label class="field-label"
+                  >Min Update Interval (s)
+                  <input
+                    type="number"
+                    class="field-number"
+                    min="0"
+                    .value=${config.min_update_interval ? config.min_update_interval : ''}
+                    @input=${this._valueChanged}
+                    .configObject=${config}
+                    .configAttribute=${'min_update_interval'}
+                  />
+                  ${this._help("Minimum seconds between two redraws, so fast-changing sensors don't make the card jump around. Empty = redraw on every change.")}
+                </label>
               </div>
             `
         : ''}
@@ -830,6 +893,13 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
     }
     config.positions = { ...config.positions };
     const positionElementsArray: TemplateResult[] = [];
+    const positionHelp: Record<string, string> = {
+      icon: 'The entity icon.',
+      indicator: '▲ / ▼ arrow showing whether the value went up or down.',
+      name: 'The entity name.',
+      minmax: 'The min and max values at the ends of the bar.',
+      value: 'The current value.',
+    };
     const objectKeys = Object.keys(defaultPositions);
     for (const position of objectKeys) {
       positionElementsArray.push(html`
@@ -848,6 +918,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                 <option value="outside">outside</option>
                 <option value="off">off</option>
               </select>
+              ${this._help(positionHelp[position])}
             </label>
             ${config.positions[position]
             ? html`
@@ -862,7 +933,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                 `
             : ''}
             ${index !== null && !config.positions[position] && this._globalValue(`positions.${position}`)
-            ? html`<span class="global-hint">(globaal: ${this._globalValue(`positions.${position}`)})</span>`
+            ? html`<span class="global-hint">(inherited: ${this._globalValue(`positions.${position}`)})</span>`
             : ''}
           </div>
         `);
@@ -898,6 +969,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
         </div>
         ${options.show
         ? html`
+              <div class="section-help">inside = on the bar, outside = next to the bar, off = hidden.</div>
               <div class="positions-grid">${this._createPositionsValues(index)}</div>
             `
         : ``}
@@ -939,7 +1011,8 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
         ? html`
               <div class="value">
                 <div class="value-row">
-                  <ha-switch
+                  <div class="switch-field">
+                    <ha-switch
                     .checked=${!!config.limit_value}
                     .configAttribute=${'limit_value'}
                     .configObject=${config}
@@ -948,9 +1021,12 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                     >Limit Value</ha-switch
                   >
                   ${index !== null && !config.limit_value && this._globalValue('limit_value')
-            ? html`<span class="global-hint">(globaal: aan)</span>`
+            ? html`<span class="global-hint">(inherited: on)</span>`
             : ''}
-                  <ha-switch
+                    ${this._help('Clamp the displayed value to the min–max range.')}
+                  </div>
+                  <div class="switch-field">
+                    <ha-switch
                     .checked=${!!config.complementary}
                     .configAttribute=${'complementary'}
                     .configObject=${config}
@@ -959,8 +1035,10 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                     >Complementary</ha-switch
                   >
                   ${index !== null && !config.complementary && this._globalValue('complementary')
-            ? html`<span class="global-hint">(globaal: aan)</span>`
+            ? html`<span class="global-hint">(inherited: on)</span>`
             : ''}
+                    ${this._help('Show the remaining amount (max − value) instead of the value.')}
+                  </div>
                 </div>
                 <div class="value-row">
                   <label class="field-label"
@@ -974,6 +1052,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                       .configObject=${config}
                       @input=${this._valueChanged}
                     />
+                    ${this._help('Number of decimals to display.')}
                   </label>
                   <label class="field-label"
                     >Min
@@ -986,6 +1065,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                       .configObject=${config}
                       @input=${this._valueChanged}
                     />
+                    ${this._help('Value of an empty bar (default 0).')}
                   </label>
                   <label class="field-label"
                     >Max
@@ -998,6 +1078,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                       .configObject=${config}
                       @input=${this._valueChanged}
                     />
+                    ${this._help('Value of a full bar (default 100).')}
                   </label>
                   <label class="field-label"
                     >Target
@@ -1010,6 +1091,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                       .configObject=${config}
                       @input=${this._valueChanged}
                     />
+                    ${this._help('Draws a marker on the bar at this value.')}
                   </label>
                 </div>
                 <div class="value-row">
@@ -1023,6 +1105,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                       .configObject=${config}
                       @input=${this._valueChanged}
                     />
+                    ${this._help("Unit shown after the value. Empty = the entity's unit.")}
                   </label>
                   <label class="field-label"
                     >Attribute
@@ -1034,6 +1117,7 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
                       .configObject=${config}
                       @input=${this._valueChanged}
                     />
+                    ${this._help('Use this attribute of the entity instead of its state, e.g. battery_level.')}
                   </label>
                 </div>
               </div>
@@ -1460,6 +1544,29 @@ export class BarCardEditor extends LitElement implements LovelaceCardEditor {
         color: var(--secondary-text-color);
         font-size: 12px;
         margin-left: 8px;
+      }
+      .field-help {
+        display: block;
+        width: 200px;
+        margin-top: 4px;
+        font-size: 11px;
+        line-height: 1.35;
+        white-space: normal;
+        color: var(--secondary-text-color);
+      }
+      .switch-field {
+        display: inline-flex;
+        flex-direction: column;
+        margin-right: 16px;
+      }
+      .switch-field ha-switch {
+        padding-bottom: 0;
+      }
+      .section-help {
+        padding: 4px 8px 0;
+        font-size: 12px;
+        line-height: 1.4;
+        color: var(--secondary-text-color);
       }
       .field-label {
         display: inline-flex;

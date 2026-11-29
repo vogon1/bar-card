@@ -19,9 +19,12 @@ export interface BarCardConfig {
   limit_value: boolean
   max: number | string
   min: number | string
+  min_update_interval?: number | string
   name: string
   positions: any
   severity: any
+  sort: string
+  sort_limit?: number | string
   stack: string
   tap_action?: ActionConfig
   target: any

@@ -42,9 +42,65 @@ export class BarCard extends LitElement {
   private _animationState: string[] = [];
   private _indicatorToggle: boolean[] = [];
   private _rowAmount = 1;
+  // min_update_interval throttling state.
+  private _lastRenderTime = 0;
+  private _pendingUpdateTimer?: number;
+  private _forceNextUpdate = false;
+  private _configDirty = false;
 
   protected shouldUpdate(changedProps: PropertyValues): boolean {
-    return hasConfigOrEntitiesChanged(this, changedProps, false);
+    // A deferred update scheduled below must always render: the hass changes
+    // it stands in for were already consumed by the skipped update cycles,
+    // so hasConfigOrEntitiesChanged() would no longer see them.
+    if (!this._forceNextUpdate && !hasConfigOrEntitiesChanged(this, changedProps, false)) {
+      return false;
+    }
+
+    // Throttle state-driven re-renders (min_update_interval). Config changes
+    // and the very first render are never delayed, so the editor preview
+    // stays responsive. Instead of dropping updates, a trailing update is
+    // scheduled so the card always ends up showing the latest state.
+    const intervalMs = this._minUpdateIntervalMs();
+    if (intervalMs > 0 && !this._forceNextUpdate && !this._configDirty && this._lastRenderTime > 0) {
+      const wait = this._lastRenderTime + intervalMs - Date.now();
+      if (wait > 0) {
+        if (this._pendingUpdateTimer === undefined) {
+          this._pendingUpdateTimer = window.setTimeout(() => {
+            this._pendingUpdateTimer = undefined;
+            this._forceNextUpdate = true;
+            this.requestUpdate();
+          }, wait);
+        }
+        return false;
+      }
+    }
+
+    this._clearPendingUpdate();
+    this._forceNextUpdate = false;
+    this._configDirty = false;
+    this._lastRenderTime = Date.now();
+    return true;
+  }
+
+  public connectedCallback(): void {
+    super.connectedCallback();
+    // A deferred update cancelled by disconnectedCallback() still owes a render.
+    if (this._forceNextUpdate) this.requestUpdate();
+  }
+
+  public disconnectedCallback(): void {
+    if (this._pendingUpdateTimer !== undefined) {
+      this._clearPendingUpdate();
+      this._forceNextUpdate = true;
+    }
+    super.disconnectedCallback();
+  }
+
+  private _clearPendingUpdate(): void {
+    if (this._pendingUpdateTimer !== undefined) {
+      window.clearTimeout(this._pendingUpdateTimer);
+      this._pendingUpdateTimer = undefined;
+    }
   }
 
   public setConfig(config: BarCardConfig): void {
@@ -76,7 +132,11 @@ export class BarCard extends LitElement {
 
     if (this._config.stack == 'horizontal') this._config.columns = this._config.entities.length;
     this._configArray = createConfigArray(this._config);
-    this._rowAmount = this._configArray.length / this._config.columns;
+    const visibleBars = this._isSorted() && this._sortLimit() > 0
+      ? Math.min(this._sortLimit(), this._configArray.length)
+      : this._configArray.length;
+    this._rowAmount = visibleBars / this._config.columns;
+    this._configDirty = true;
   }
 
   private _showMoreInfo(entityId: string) {
@@ -125,14 +185,35 @@ export class BarCard extends LitElement {
   }
 
   private _createBarArray(): TemplateResult[] {
-    // Create array containing number of bars per row.
+    // Determine render order. Without `sort` this is the identity
+    // permutation (YAML/editor order, unchanged). `_configArray` itself is
+    // never reordered, since it's rebuilt from scratch on every setConfig()
+    // and is indexed in parallel with _stateArray/_animationState/_indicatorToggle.
+    let sortedIndices: number[] = this._configArray.map((_, i) => i);
+    if (this._isSorted()) {
+      sortedIndices.sort((a, b) => {
+        const diff = this._computeSortPercent(a) - this._computeSortPercent(b);
+        if (diff !== 0) return this._config.sort === 'asc' ? diff : -diff;
+        return a - b;
+      });
+      // sort_limit only applies alongside an active sort — it shows the top
+      // N by fill percentage, not an arbitrary slice of unordered entities.
+      const limit = this._sortLimit();
+      if (limit > 0) {
+        sortedIndices = sortedIndices.slice(0, limit);
+      }
+    }
+
+    // Create array containing number of bars per row. Uses sortedIndices.length
+    // (not _configArray.length) so sort_limit actually shrinks the layout
+    // instead of leaving empty slots where the trimmed entities used to be.
     const columnsArray: number[] = [];
-    for (let i = 0; i < this._configArray.length; i++) {
+    for (let i = 0; i < sortedIndices.length; i++) {
       if ((columnsArray.length + 1) * this._config.columns == i) {
         columnsArray.push(this._config.columns);
       }
-      if (this._configArray.length == i + 1) {
-        columnsArray.push(this._configArray.length - columnsArray.length * this._config.columns);
+      if (sortedIndices.length == i + 1) {
+        columnsArray.push(sortedIndices.length - columnsArray.length * this._config.columns);
       }
     }
 
@@ -142,7 +223,8 @@ export class BarCard extends LitElement {
       // For every number in columnsArray add bars.
       const currentRowArray: TemplateResult[] = [];
       for (let x = 0; x < columnsArray[i]; x++) {
-        const index = i * this._config.columns + x;
+        const visualSlot = i * this._config.columns + x;
+        const index = sortedIndices[visualSlot];
         const config = this._configArray[index];
         const state = this._hass!.states[config.entity];
         if (!state) {
@@ -555,7 +637,7 @@ export class BarCard extends LitElement {
       });
     } else {
       sections.forEach((section: Section) => {
-        if (numberValue >= section.from && numberValue <= section.to) {
+        if (this._inSeverityRange(numberValue, section)) {
           color = section.color;
         }
       });
@@ -563,6 +645,17 @@ export class BarCard extends LitElement {
 
     if (color == undefined) color = config.color;
     return color;
+  }
+
+  // True when the value lies within a severity rule's from/to range, both
+  // bounds inclusive. A reversed rule (from > to, e.g. entered top-down for a
+  // vertical bar) is treated as the same range instead of silently never
+  // matching. Number() mirrors the coercion of the previous direct `>=`/`<=`
+  // comparison (numeric strings from the editor, null as 0, missing as no match).
+  private _inSeverityRange(value: number, section: Section): boolean {
+    const from = Number(section.from);
+    const to = Number(section.to);
+    return value >= Math.min(from, to) && value <= Math.max(from, to);
   }
 
   private _computeSeverityVisibility(value: string, index: number): boolean {
@@ -579,7 +672,7 @@ export class BarCard extends LitElement {
       });
     } else {
       sections.forEach((section: Section) => {
-        if (numberValue >= section.from && numberValue <= section.to) {
+        if (this._inSeverityRange(numberValue, section)) {
           hide = section.hide;
         }
       });
@@ -603,7 +696,7 @@ export class BarCard extends LitElement {
       });
     } else {
       sections.forEach((section: Section) => {
-        if (numberValue >= section.from && numberValue <= section.to) {
+        if (this._inSeverityRange(numberValue, section)) {
           icon = section.icon;
         }
       });
@@ -632,6 +725,51 @@ export class BarCard extends LitElement {
       default:
         return (100 * (numberValue - min)) / (max - min);
     }
+  }
+
+  // Fill percentage used to sort bars, computed the same way as the main
+  // render loop derives a bar's percentage (entity lookup, attribute,
+  // max/min resolution) but ignoring `complementary` — that only affects
+  // the displayed value/text, never the actual bar fill that `sort` orders by.
+  private _computeSortPercent(index: number): number {
+    const config = this._configArray[index];
+    const state = this._hass!.states[config.entity];
+    if (!state) return 0;
+
+    const entityState = config.attribute ? state.attributes[config.attribute] : state.state;
+
+    let max = getMaxMinBasedOnType(this._hass, config.max);
+    let min = getMaxMinBasedOnType(this._hass, config.min);
+    if (max <= min) {
+      if (max === 0 && min === 0) {
+        min = 0;
+        max = 100;
+      } else {
+        max = min + Math.max(1, Math.abs(min) * 0.1);
+      }
+    }
+
+    const percent = this._computePercent(entityState, index, max, min);
+    // A NaN here (e.g. max/min pointing at a non-numeric entity) would make
+    // the sort comparator inconsistent, so treat it as an empty bar.
+    return Number.isFinite(percent) ? percent : 0;
+  }
+
+  private _isSorted(): boolean {
+    return this._config.sort === 'asc' || this._config.sort === 'desc';
+  }
+
+  // Number of bars to show when sorted; 0 means "all". The visual editor
+  // stores numeric inputs as strings, so coerce defensively.
+  private _sortLimit(): number {
+    const limit = Math.floor(Number(this._config.sort_limit));
+    return Number.isFinite(limit) && limit > 0 ? limit : 0;
+  }
+
+  // Minimum time between two state-driven re-renders, in milliseconds.
+  private _minUpdateIntervalMs(): number {
+    const seconds = Number(this._config.min_update_interval);
+    return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 0;
   }
 
   // Always returns a pixel value; never throws or NaNs
