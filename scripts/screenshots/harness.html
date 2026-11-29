@@ -1,0 +1,156 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <!--
+      Screenshot harness: renders dist/bar-card.js outside Home Assistant.
+      Provides minimal stand-ins for the two HA elements the card uses
+      (ha-card, ha-icon), HA's default theme variables (light and dark,
+      taken from a stock Home Assistant 2026.11 frontend) and the Roboto font.
+    -->
+    <link rel="stylesheet" href="/fonts/400.css" />
+    <link rel="stylesheet" href="/fonts/500.css" />
+    <style>
+      :root {
+        font-family: Roboto, Noto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        --primary-color: #009ac7;
+        --red-color: #f44336;
+        --green-color: #4caf50;
+        --orange-color: #ff9800;
+        --amber-color: #ffc107;
+        --blue-color: #2196f3;
+        --light-blue-color: #03a9f4;
+        --teal-color: #009688;
+        --deep-orange-color: #ff6f22;
+      }
+      :root[data-theme='light'] {
+        --primary-text-color: #141414;
+        --secondary-text-color: #5e5e5e;
+        --card-background-color: #fff;
+        --primary-background-color: #fafafa;
+        --divider-color: #0000001f;
+        --disabled-text-color: #bdbdbd;
+      }
+      :root[data-theme='dark'] {
+        --primary-text-color: #e1e1e1;
+        --secondary-text-color: #9b9b9b;
+        --card-background-color: #1c1c1c;
+        --primary-background-color: #111;
+        --divider-color: #e1e1e11f;
+        --disabled-text-color: #6f6f6f;
+      }
+      body {
+        margin: 0;
+        background: transparent;
+        color: var(--primary-text-color);
+      }
+      /* The stage is what gets screenshotted: an opaque, rounded backdrop so
+         an image still looks intentional when shown on the "wrong" theme. */
+      #stage {
+        display: inline-block;
+        padding: 20px;
+        border-radius: 16px;
+        background: var(--primary-background-color);
+      }
+      #grid {
+        display: grid;
+        gap: 12px;
+        align-items: start;
+      }
+      #annotations {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        overflow: visible;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage"><div id="grid"></div></div>
+    <script type="module">
+      import * as mdi from '/mdi.js';
+
+      // ha-icon stand-in: renders the MDI path for icon="mdi:name".
+      const toExport = (icon) =>
+        'mdi' + icon.replace(/^mdi:/, '').split('-').map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join('');
+      class HaIcon extends HTMLElement {
+        static get observedAttributes() { return ['icon']; }
+        set icon(v) { this.setAttribute('icon', v); }
+        get icon() { return this.getAttribute('icon'); }
+        connectedCallback() { this._render(); }
+        attributeChangedCallback() { this._render(); }
+        _render() {
+          if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
+          const path = mdi[toExport(this.icon || '')];
+          if (this.icon && !path) console.error('unknown icon ' + this.icon);
+          this.shadowRoot.innerHTML = `<style>:host{display:inline-flex;align-items:center;justify-content:center;
+            width:var(--mdc-icon-size,24px);height:var(--mdc-icon-size,24px);vertical-align:middle;fill:currentColor}
+            svg{width:100%;height:100%}</style><svg viewBox="0 0 24 24"><path d="${path || ''}"></path></svg>`;
+        }
+      }
+      customElements.define('ha-icon', HaIcon);
+
+      // ha-card stand-in with HA's default card styling.
+      class HaCard extends HTMLElement {
+        constructor() {
+          super();
+          this.attachShadow({ mode: 'open' }).innerHTML = `<style>
+            :host{display:block;position:relative;box-sizing:border-box;background:var(--card-background-color);
+              border-radius:12px;border:1px solid var(--divider-color);color:var(--primary-text-color)}
+            .card-header{font-size:24px;letter-spacing:-0.012em;line-height:1.2;padding:20px 16px 24px;font-weight:400}
+            ::slotted(.card-content){padding:16px}
+            .card-header + slot::slotted(.card-content){margin-top:-8px;padding-top:0}
+          </style><h1 class="card-header" hidden></h1><slot></slot>`;
+        }
+        set header(v) {
+          const h = this.shadowRoot.querySelector('.card-header');
+          h.textContent = v || '';
+          h.hidden = !v;
+        }
+      }
+      customElements.define('ha-card', HaCard);
+
+      window.makeState = (id, state, attrs = {}) => ({
+        entity_id: id,
+        state: String(state),
+        attributes: attrs,
+        last_changed: '2026-01-01T00:00:00Z',
+        last_updated: '2026-01-01T00:00:00Z',
+        context: {},
+      });
+
+      // Renders a scene: { columns, width, cards: [{ config, width? }] } with
+      // states { id: [value, attrs] } and optional updates applied afterwards
+      // (to show the ▲/▼ indicator).
+      window.renderScene = async (scene) => {
+        await import('/bar-card.js');
+        const grid = document.getElementById('grid');
+        grid.style.gridTemplateColumns = `repeat(${scene.columns || 1}, ${scene.cardWidth || 420}px)`;
+        const states = {};
+        for (const [id, [value, attrs]] of Object.entries(scene.states)) states[id] = makeState(id, value, attrs);
+        const hass = { states, localize: (k) => k, themes: {}, language: 'en' };
+        const cards = [];
+        for (const c of scene.cards) {
+          const el = document.createElement('bar-card');
+          el.setConfig(c.config);
+          el.hass = hass;
+          if (c.span) el.style.gridColumn = `span ${c.span}`;
+          grid.appendChild(el);
+          cards.push(el);
+        }
+        await Promise.all(cards.map((c) => c.updateComplete));
+        if (scene.updates) {
+          const next = { ...hass, states: { ...hass.states } };
+          for (const [id, value] of Object.entries(scene.updates)) next.states[id] = makeState(id, value, states[id].attributes);
+          for (const c of cards) c.hass = next;
+          await Promise.all(cards.map((c) => c.updateComplete));
+        }
+        await document.fonts.ready;
+        // Let CSS transitions on the bar fill settle.
+        await new Promise((r) => setTimeout(r, 1200));
+        return true;
+      };
+    </script>
+  </body>
+</html>
